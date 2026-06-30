@@ -15,6 +15,7 @@ import {
   listTableIndexes,
   describeIndex,
 } from "../tools/indexTools.js";
+import { executeStoredProcedure } from "../tools/storedProcedureTools.js";
 
 /**
  * Handle listing available tools
@@ -162,6 +163,22 @@ export function handleListTools() {
           required: ["index_name"],
         },
       },
+      {
+        name: "execute_stored_procedure",
+        description: "Execute a stored procedure on the database",
+        inputSchema: {
+          type: "object",
+          properties: {
+            procedure_name: { type: "string", description: "Name of the stored procedure to execute" },
+            params: {
+              type: "object",
+              description: "Key-value pairs of parameters to pass to the procedure",
+              additionalProperties: true,
+            },
+          },
+          required: ["procedure_name"],
+        },
+      },
     ],
   };
 }
@@ -213,6 +230,9 @@ export async function handleToolCall(name: string, args: any) {
 
       case "describe_index":
         return await describeIndex(args.index_name, args.table_name);
+
+      case "execute_stored_procedure":
+        return await executeStoredProcedure(args.procedure_name, args.params);
 
       default:
         throw new Error(`Unknown tool: ${name}`);

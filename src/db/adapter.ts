@@ -61,6 +61,13 @@ export interface DbAdapter {
    * @param tableName Optional table name for disambiguation
    */
   getDescribeIndexQuery(indexName: string, tableName?: string): string;
+
+  /**
+   * Execute a stored procedure
+   * @param name Procedure name
+   * @param params Key-value pairs of parameters
+   */
+  executeProcedure(name: string, params: Record<string, any>): Promise<any[]>;
 }
 
 // Import adapters using dynamic imports

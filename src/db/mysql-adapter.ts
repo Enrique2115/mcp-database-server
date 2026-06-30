@@ -165,6 +165,28 @@ export class MysqlAdapter implements DbAdapter {
   }
 
   /**
+   * Execute a stored procedure in MySQL
+   * Uses CALL procedure_name(?, ?, ...) which returns result sets
+   * @param name Procedure name
+   * @param params Key-value pairs of parameters
+   */
+  async executeProcedure(name: string, params: Record<string, any>): Promise<any[]> {
+    if (!this.connection) {
+      throw new Error("Database not initialized");
+    }
+
+    try {
+      const values = Object.values(params);
+      const placeholders = values.map(() => "?").join(", ");
+      const sql = `CALL ${name}(${placeholders})`;
+      const [rows] = await this.connection.query(sql, values);
+      return Array.isArray(rows) ? rows : [];
+    } catch (err) {
+      throw new Error(`MySQL procedure error: ${(err as Error).message}`);
+    }
+  }
+
+  /**
    * Execute multiple SQL statements
    */
   async exec(query: string): Promise<void> {

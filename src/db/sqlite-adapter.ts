@@ -168,6 +168,13 @@ export class SqliteAdapter implements DbAdapter {
   }
 
   /**
+   * SQLite does not support stored procedures
+   */
+  async executeProcedure(name: string, params: Record<string, any>): Promise<any[]> {
+    throw new Error("SQLite does not support stored procedures");
+  }
+
+  /**
    * Get database-specific query for describing an index
    * @param indexName Index name
    * @param tableName Optional table name for disambiguation
