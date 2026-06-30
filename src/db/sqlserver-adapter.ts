@@ -313,6 +313,32 @@ export class SqlServerAdapter implements DbAdapter {
   }
 
   /**
+   * Execute a stored procedure
+   * @param name Procedure name
+   * @param params Key-value pairs of parameters
+   */
+  async executeProcedure(name: string, params: Record<string, any>): Promise<any[]> {
+    if (!this.pool) {
+      throw new Error("Database not initialized");
+    }
+
+    try {
+      const request = this.pool.request();
+      for (const [key, value] of Object.entries(params)) {
+        request.input(key, value);
+      }
+      const paramList = Object.keys(params)
+        .map((k) => `@${k} = @${k}`)
+        .join(", ");
+      const sql = `EXEC ${name}${paramList ? " " + paramList : ""}`;
+      const result = await request.query(sql);
+      return result.recordset || [];
+    } catch (err) {
+      throw new Error(`SQL Server procedure error: ${(err as Error).message}`);
+    }
+  }
+
+  /**
    * Helper to get the number of affected rows based on query type
    */
   private getAffectedRows(query: string, lastID: number): number {

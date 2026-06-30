@@ -235,6 +235,29 @@ export class PostgresqlAdapter implements DbAdapter {
   }
 
   /**
+   * Execute a stored procedure (function) in PostgreSQL
+   * Uses SELECT * FROM function_name($1, $2, ...) since PostgreSQL functions
+   * are the primary way to execute procedural logic and return results.
+   * @param name Procedure name
+   * @param params Key-value pairs of parameters
+   */
+  async executeProcedure(name: string, params: Record<string, any>): Promise<any[]> {
+    if (!this.client) {
+      throw new Error("Database not initialized");
+    }
+
+    try {
+      const values = Object.values(params);
+      const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
+      const sql = `SELECT * FROM ${name}(${placeholders})`;
+      const result = await this.client.query(sql, values);
+      return result.rows;
+    } catch (err) {
+      throw new Error(`PostgreSQL procedure error: ${(err as Error).message}`);
+    }
+  }
+
+  /**
    * Get database-specific query for describing an index
    * @param indexName Index name
    * @param tableName Optional table name for disambiguation

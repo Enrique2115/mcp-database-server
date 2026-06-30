@@ -74,6 +74,18 @@ export function closeDatabase(): Promise<void> {
 }
 
 /**
+ * Execute a stored procedure
+ * @param name Procedure name
+ * @param params Key-value pairs of parameters
+ */
+export function dbExecuteProcedure(name: string, params: Record<string, any>): Promise<any[]> {
+  if (!dbAdapter) {
+    throw new Error("Database not initialized");
+  }
+  return dbAdapter.executeProcedure(name, params);
+}
+
+/**
  * Get database metadata
  */
 export function getDatabaseMetadata(): { name: string, type: string, path?: string, server?: string, database?: string } {
