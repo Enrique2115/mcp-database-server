@@ -43,7 +43,7 @@ const args = process.argv.slice(2);
 if (args.length === 0) {
   logger.error("Please provide database connection information");
   logger.error("Usage for SQLite: node index.js <database_file_path>");
-  logger.error("Usage for SQL Server: node index.js --sqlserver --server <server> --database <database> [--user <user> --password <password>]");
+  logger.error("Usage for SQL Server: node index.js --sqlserver --server <server> --database <database> [--user <user> --password <password>] [--encrypt <true|false>] [--tds-version <version>] [--instance-name <name>] [--connection-timeout <ms>]");
   logger.error("Usage for PostgreSQL: node index.js --postgresql --host <host> --database <database> [--user <user> --password <password> --port <port>]");
   logger.error("Usage for MySQL: node index.js --mysql --host <host> --database <database> [--user <user> --password <password> --port <port>]");
   logger.error("Usage for MySQL with AWS IAM: node index.js --mysql --aws-iam-auth --host <rds-endpoint> --database <database> --user <aws-username> --aws-region <region>");
@@ -55,36 +55,44 @@ let dbType = 'sqlite';
 let connectionInfo: any = null;
 
 // Check if using SQL Server
-if (args.includes('--sqlserver')) {
-  dbType = 'sqlserver';
-  connectionInfo = {
-    server: '',
-    database: '',
-    user: undefined,
-    password: undefined
-  };
-  
-  // Parse SQL Server connection parameters
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--server' && i + 1 < args.length) {
-      connectionInfo.server = args[i + 1];
-    } else if (args[i] === '--database' && i + 1 < args.length) {
-      connectionInfo.database = args[i + 1];
-    } else if (args[i] === '--user' && i + 1 < args.length) {
-      connectionInfo.user = args[i + 1];
-    } else if (args[i] === '--password' && i + 1 < args.length) {
-      connectionInfo.password = args[i + 1];
-    } else if (args[i] === '--port' && i + 1 < args.length) {
-      connectionInfo.port = parseInt(args[i + 1], 10);
+  if (args.includes('--sqlserver')) {
+    dbType = 'sqlserver';
+    connectionInfo = {
+      server: '',
+      database: '',
+      user: undefined,
+      password: undefined
+    };
+    
+    // Parse SQL Server connection parameters
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === '--server' && i + 1 < args.length) {
+        connectionInfo.server = args[i + 1];
+      } else if (args[i] === '--database' && i + 1 < args.length) {
+        connectionInfo.database = args[i + 1];
+      } else if (args[i] === '--user' && i + 1 < args.length) {
+        connectionInfo.user = args[i + 1];
+      } else if (args[i] === '--password' && i + 1 < args.length) {
+        connectionInfo.password = args[i + 1];
+      } else if (args[i] === '--port' && i + 1 < args.length) {
+        connectionInfo.port = parseInt(args[i + 1], 10);
+      } else if (args[i] === '--encrypt' && i + 1 < args.length) {
+        connectionInfo.encrypt = args[i + 1] === 'true';
+      } else if (args[i] === '--tds-version' && i + 1 < args.length) {
+        connectionInfo.tdsVersion = args[i + 1];
+      } else if (args[i] === '--instance-name' && i + 1 < args.length) {
+        connectionInfo.instanceName = args[i + 1];
+      } else if (args[i] === '--connection-timeout' && i + 1 < args.length) {
+        connectionInfo.connectionTimeout = parseInt(args[i + 1], 10);
+      }
     }
-  }
-  
-  // Validate SQL Server connection info
-  if (!connectionInfo.server || !connectionInfo.database) {
-    logger.error("Error: SQL Server requires --server and --database parameters");
-    process.exit(1);
-  }
-} 
+    
+    // Validate SQL Server connection info
+    if (!connectionInfo.server || !connectionInfo.database) {
+      logger.error("Error: SQL Server requires --server and --database parameters");
+      process.exit(1);
+    }
+  } 
 // Check if using PostgreSQL
 else if (args.includes('--postgresql') || args.includes('--postgres')) {
   dbType = 'postgresql';
@@ -237,7 +245,7 @@ async function runServer() {
     if (dbType === 'sqlite') {
       logger.info(`Database path: ${connectionInfo}`);
     } else if (dbType === 'sqlserver') {
-      logger.info(`Server: ${connectionInfo.server}, Database: ${connectionInfo.database}`);
+      logger.info(`Server: ${connectionInfo.server}, Database: ${connectionInfo.database}, Encrypt: ${connectionInfo.encrypt ?? false}`);
     } else if (dbType === 'postgresql') {
       logger.info(`Host: ${connectionInfo.host}, Database: ${connectionInfo.database}`);
     } else if (dbType === 'mysql') {

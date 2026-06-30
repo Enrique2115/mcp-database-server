@@ -16,7 +16,11 @@ export class SqlServerAdapter implements DbAdapter {
     user?: string;
     password?: string;
     port?: number;
+    encrypt?: boolean;
     trustServerCertificate?: boolean;
+    tdsVersion?: string;
+    instanceName?: string;
+    connectionTimeout?: number;
     options?: any;
   }) {
     this.server = connectionInfo.server;
@@ -28,10 +32,26 @@ export class SqlServerAdapter implements DbAdapter {
       database: connectionInfo.database,
       port: connectionInfo.port || 1433,
       options: {
+        encrypt: connectionInfo.encrypt ?? false,
         trustServerCertificate: connectionInfo.trustServerCertificate ?? true,
         ...connectionInfo.options,
       },
     };
+
+    // Add optional TDS version (needed for SQL Server 2012 which uses TDS 7.3)
+    if (connectionInfo.tdsVersion) {
+      this.config.options!.tdsVersion = connectionInfo.tdsVersion;
+    }
+
+    // Add optional instance name (e.g., SQLEXPRESS)
+    if (connectionInfo.instanceName) {
+      this.config.options!.instanceName = connectionInfo.instanceName;
+    }
+
+    // Add optional connection timeout (in milliseconds)
+    if (connectionInfo.connectionTimeout) {
+      this.config.options!.connectTimeout = connectionInfo.connectionTimeout;
+    }
 
     // Add authentication options
     if (connectionInfo.user && connectionInfo.password) {
