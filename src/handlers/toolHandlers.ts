@@ -31,6 +31,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             query: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). Omitted for read tools uses the default database.",
+            },
           },
           required: ["query"],
         },
@@ -42,6 +47,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             query: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). Omitted for read tools uses the default database.",
+            },
           },
           required: ["query"],
         },
@@ -90,6 +100,11 @@ export function handleListTools() {
           properties: {
             query: { type: "string" },
             format: { type: "string", enum: ["csv", "json"] },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). Omitted for read tools uses the default database.",
+            },
           },
           required: ["query", "format"],
         },
@@ -193,10 +208,10 @@ export async function handleToolCall(name: string, args: any) {
   try {
     switch (name) {
       case "read_query":
-        return await readQuery(args.query);
+        return await readQuery(args.query, args.databases);
 
       case "write_query":
-        return await writeQuery(args.query);
+        return await writeQuery(args.query, args.databases);
 
       case "create_table":
         return await createTable(args.query);
@@ -208,7 +223,7 @@ export async function handleToolCall(name: string, args: any) {
         return await dropTable(args.table_name, args.confirm);
 
       case "export_query":
-        return await exportQuery(args.query, args.format);
+        return await exportQuery(args.query, args.format, args.databases);
 
       case "list_tables":
         return await listTables();
