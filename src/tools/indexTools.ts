@@ -3,6 +3,8 @@ import {
   getDatabaseMetadata,
   getDescribeIndexQuery,
   getListIndexesQuery,
+  isMultiDbMode,
+  getRegistry,
 } from "../db/index.js";
 import { formatSuccessResponse } from "../utils/formatUtils.js";
 
@@ -20,12 +22,25 @@ interface IndexInfo {
 }
 
 /**
- * List all indexes in the database
+ * List all indexes in the database(s)
  * @param tableName Optional table name to filter indexes
+ * @param databases Optional list of database names (multi mode). Omitted = default database.
  * @returns List of all indexes with their properties
  */
-export async function listIndexes(tableName?: string) {
+export async function listIndexes(tableName?: string, databases?: string[]) {
   try {
+    if (isMultiDbMode()) {
+      const registry = getRegistry();
+      const names = registry.resolveForTools(databases, false);
+      const results = await registry.execute(names, async (adapter) => {
+        const dbType = adapter.getMetadata().type;
+        const params: any[] = tableName ? [tableName] : [];
+        const rows = await adapter.all(adapter.getListIndexesQuery(tableName), params);
+        return processIndexResults(rows, dbType, (q, p = []) => adapter.all(q, p));
+      });
+      return formatSuccessResponse({ databases: results });
+    }
+
     const dbInfo = await getDatabaseMetadata();
     const dbType = dbInfo.type;
 
@@ -37,7 +52,7 @@ export async function listIndexes(tableName?: string) {
     }
 
     const results = await dbAll(query, params);
-    const indexes = await processIndexResults(results, dbType);
+    const indexes = await processIndexResults(results, dbType, (q, p = []) => dbAll(q, p));
 
     return formatSuccessResponse(indexes);
   } catch (error: any) {
@@ -48,15 +63,16 @@ export async function listIndexes(tableName?: string) {
 /**
  * List indexes for a specific table
  * @param tableName Name of the table
+ * @param databases Optional list of database names (multi mode)
  * @returns List of indexes for the specified table
  */
-export async function listTableIndexes(tableName: string) {
+export async function listTableIndexes(tableName: string, databases?: string[]) {
   try {
     if (!tableName) {
       throw new Error("Table name is required");
     }
 
-    return await listIndexes(tableName);
+    return await listIndexes(tableName, databases);
   } catch (error: any) {
     throw new Error(`Error listing table indexes: ${error.message}`);
   }
@@ -66,12 +82,33 @@ export async function listTableIndexes(tableName: string) {
  * Get detailed information about a specific index
  * @param indexName Name of the index
  * @param tableName Optional table name for disambiguation
+ * @param databases Optional list of database names (multi mode). Omitted = default database.
  * @returns Detailed information about the index
  */
-export async function describeIndex(indexName: string, tableName?: string) {
+export async function describeIndex(indexName: string, tableName?: string, databases?: string[]) {
   try {
     if (!indexName) {
       throw new Error("Index name is required");
+    }
+
+    if (isMultiDbMode()) {
+      const registry = getRegistry();
+      const names = registry.resolveForTools(databases, false);
+      const results = await registry.execute(names, async (adapter) => {
+        const dbType = adapter.getMetadata().type;
+        const params: any[] = [indexName];
+        if (tableName) {
+          params.push(tableName);
+        }
+        const rows = await adapter.all(adapter.getDescribeIndexQuery(indexName, tableName), params);
+        if (rows.length === 0) {
+          throw new Error(
+            `Index '${indexName}' not found${tableName ? ` in table '${tableName}'` : ""}`
+          );
+        }
+        return processIndexDetails(rows, dbType, indexName, (q, p = []) => adapter.all(q, p));
+      });
+      return formatSuccessResponse({ databases: results });
     }
 
     const dbInfo = await getDatabaseMetadata();
@@ -94,7 +131,7 @@ export async function describeIndex(indexName: string, tableName?: string) {
       );
     }
 
-    const indexDetails = await processIndexDetails(results, dbType, indexName);
+    const indexDetails = await processIndexDetails(results, dbType, indexName, (q, p = []) => dbAll(q, p));
 
     return formatSuccessResponse(indexDetails);
   } catch (error: any) {
@@ -106,11 +143,13 @@ export async function describeIndex(indexName: string, tableName?: string) {
  * Process index results based on database type
  * @param results Raw query results
  * @param dbType Database type
+ * @param runQuery Function to execute column lookup queries
  * @returns Processed index information
  */
 async function processIndexResults(
   results: any[],
-  dbType: string
+  dbType: string,
+  runQuery: (query: string, params?: any[]) => Promise<any[]>
 ): Promise<IndexInfo[]> {
   const indexMap = new Map<string, IndexInfo>();
 
@@ -128,7 +167,7 @@ async function processIndexResults(
         // Get column information for SQLite index
         try {
           const columnQuery = `PRAGMA index_info(${row.name})`;
-          const columnResults = await dbAll(columnQuery);
+          const columnResults = await runQuery(columnQuery);
           indexInfo.columns = columnResults.map((col: any) => col.name);
         } catch (error) {
           // If PRAGMA fails, try to parse from SQL
@@ -205,12 +244,14 @@ async function processIndexResults(
  * @param results Raw query results
  * @param dbType Database type
  * @param indexName Index name
+ * @param runQuery Function to execute column lookup queries
  * @returns Detailed index information
  */
 async function processIndexDetails(
   results: any[],
   dbType: string,
-  indexName: string
+  indexName: string,
+  runQuery: (query: string, params?: any[]) => Promise<any[]>
 ): Promise<any> {
   const firstRow = results[0];
 
@@ -230,7 +271,7 @@ async function processIndexDetails(
       // Get column information
       try {
         const columnQuery = `PRAGMA index_info(${indexName})`;
-        const columnResults = await dbAll(columnQuery);
+        const columnResults = await runQuery(columnQuery);
         details.columns = columnResults.map((col: any) => ({
           name: col.name,
           position: col.seqno,

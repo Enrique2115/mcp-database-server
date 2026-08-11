@@ -178,7 +178,13 @@ export function handleListTools() {
         description: "List all indexes in the database",
         inputSchema: {
           type: "object",
-          properties: {},
+          properties: {
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
+          },
         },
       },
       {
@@ -188,6 +194,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             table_name: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
           },
           required: ["table_name"],
         },
@@ -200,6 +211,11 @@ export function handleListTools() {
           properties: {
             index_name: { type: "string" },
             table_name: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
           },
           required: ["index_name"],
         },
@@ -264,13 +280,13 @@ export async function handleToolCall(name: string, args: any) {
         return await listInsights();
 
       case "list_indexes":
-        return await listIndexes();
+        return await listIndexes(undefined, args.databases);
 
       case "list_table_indexes":
-        return await listTableIndexes(args.table_name);
+        return await listTableIndexes(args.table_name, args.databases);
 
       case "describe_index":
-        return await describeIndex(args.index_name, args.table_name);
+        return await describeIndex(args.index_name, args.table_name, args.databases);
 
       case "execute_stored_procedure":
         return await executeStoredProcedure(args.procedure_name, args.params);
