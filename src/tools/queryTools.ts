@@ -76,6 +76,9 @@ export async function exportQuery(query: string, format: string, databases?: str
     }
 
     if (isMultiDbMode()) {
+      if (format !== "csv" && format !== "json") {
+        throw new Error("Unsupported export format. Use 'csv' or 'json'");
+      }
       const registry = getRegistry();
       const names = registry.resolveForTools(databases, false);
       const results = await registry.execute(names, async (adapter) => {

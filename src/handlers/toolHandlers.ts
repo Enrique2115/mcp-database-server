@@ -34,7 +34,7 @@ export function handleListTools() {
             databases: {
               type: "array",
               items: { type: "string" },
-              description: "Database names to run the statement against (multi-database mode). Omitted for read tools uses the default database.",
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
             },
           },
           required: ["query"],
@@ -50,7 +50,7 @@ export function handleListTools() {
             databases: {
               type: "array",
               items: { type: "string" },
-              description: "Database names to run the statement against (multi-database mode). Omitted for read tools uses the default database.",
+              description: "Required list of database names to run the write statement against (multi-database mode).",
             },
           },
           required: ["query"],
@@ -103,7 +103,7 @@ export function handleListTools() {
             databases: {
               type: "array",
               items: { type: "string" },
-              description: "Database names to run the statement against (multi-database mode). Omitted for read tools uses the default database.",
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
             },
           },
           required: ["query", "format"],
