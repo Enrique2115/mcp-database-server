@@ -25,7 +25,7 @@ To connect to several databases at once (mixing engines), create a JSON config f
 node dist/src/index.js --config databases.json
 ```
 
-Each entry requires a unique `name` and a `type` (`sqlite`, `sqlserver`, `postgresql`, `mysql`), plus the connection fields for that engine (same fields as the CLI flags). Options: `default: true` (base for read tools when `databases` is omitted, at most one) and `eager: true` (validate the connection at startup; default is lazy).
+Each entry requires a unique `name` and a `type` (`sqlite`, `sqlserver`, `postgresql`/`postgres`, `mysql`), plus the connection fields for that engine (same fields as the CLI flags). Options: `default: true` (base for read tools when `databases` is omitted, at most one) and `eager: true` (validate the connection at startup; default is lazy). If no entry has `default: true`, read tools that omit `databases` will return an error asking you to specify the databases explicitly.
 
 ## Databases Parameter
 
