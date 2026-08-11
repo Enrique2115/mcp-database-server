@@ -1,4 +1,5 @@
 import { readFileSync } from "fs";
+import { DbAdapter, createDbAdapter } from "./adapter.js";
 
 export interface DatabaseConfigEntry {
   name: string;
@@ -75,5 +76,135 @@ export function validateConfig(config: DatabaseConfig): void {
 
   if (defaultCount > 1) {
     throw new Error("Only one database entry can be marked as 'default'");
+  }
+}
+
+interface RegistryEntry {
+  adapter: DbAdapter;
+  eager: boolean;
+  initPromise: Promise<void> | null;
+  initError: string | null;
+}
+
+export class DbRegistry {
+  private entries = new Map<string, RegistryEntry>();
+  private defaultName: string | undefined;
+
+  register(entry: DatabaseConfigEntry): void {
+    const type = entry.type.toLowerCase();
+    this.entries.set(entry.name, {
+      adapter: createDbAdapter(type, entry),
+      eager: !!entry.eager,
+      initPromise: null,
+      initError: null,
+    });
+    if (entry.default) {
+      this.defaultName = entry.name;
+    }
+  }
+
+  getDefaultName(): string | undefined {
+    return this.defaultName;
+  }
+
+  firstName(): string | undefined {
+    return this.entries.keys().next().value;
+  }
+
+  listNames(): string[] {
+    return Array.from(this.entries.keys());
+  }
+
+  has(name: string): boolean {
+    return this.entries.has(name);
+  }
+
+  getAdapter(name: string): DbAdapter {
+    const entry = this.entries.get(name);
+    if (!entry) {
+      throw new Error(`Unknown database '${name}'. Available: ${this.listNames().join(", ")}`);
+    }
+    return entry.adapter;
+  }
+
+  async ensureInit(name: string): Promise<void> {
+    const entry = this.entries.get(name);
+    if (!entry) {
+      throw new Error(`Unknown database '${name}'. Available: ${this.listNames().join(", ")}`);
+    }
+    if (entry.initError) {
+      throw new Error(entry.initError);
+    }
+    if (entry.initPromise) {
+      return entry.initPromise;
+    }
+    entry.initPromise = entry.adapter.init().catch((error: any) => {
+      entry.initError = `Failed to connect to database '${name}': ${error.message}`;
+      throw new Error(entry.initError);
+    });
+    return entry.initPromise;
+  }
+
+  resolveForTools(databases: string[] | undefined, requireDatabases: boolean): string[] {
+    if (!databases || databases.length === 0) {
+      if (requireDatabases) {
+        throw new Error("The 'databases' parameter is required for this tool");
+      }
+      if (this.defaultName) {
+        return [this.defaultName];
+      }
+      throw new Error(
+        `No default database configured. Specify 'databases'. Available: ${this.listNames().join(", ")}`
+      );
+    }
+    const unique: string[] = [];
+    for (const name of databases) {
+      if (!this.has(name)) {
+        throw new Error(`Unknown database '${name}'. Available: ${this.listNames().join(", ")}`);
+      }
+      if (!unique.includes(name)) {
+        unique.push(name);
+      }
+    }
+    return unique;
+  }
+
+  async execute(
+    names: string[],
+    fn: (adapter: DbAdapter) => Promise<any>
+  ): Promise<Record<string, { success: boolean; data?: any; error?: string }>> {
+    const results: Record<string, { success: boolean; data?: any; error?: string }> = {};
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          await this.ensureInit(name);
+          const data = await fn(this.entries.get(name)!.adapter);
+          results[name] = { success: true, data };
+        } catch (error: any) {
+          results[name] = { success: false, error: error.message };
+        }
+      })
+    );
+    return results;
+  }
+
+  async initEagerConnections(): Promise<void> {
+    for (const [name, entry] of this.entries) {
+      if (entry.eager) {
+        await this.ensureInit(name);
+      }
+    }
+  }
+
+  async closeAll(): Promise<void> {
+    await Promise.all(
+      Array.from(this.entries.values()).map(async (entry) => {
+        try {
+          await entry.adapter.close();
+        } catch {
+          // Ignore close errors during shutdown
+        }
+      })
+    );
   }
 }
