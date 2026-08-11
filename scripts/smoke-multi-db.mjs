@@ -131,13 +131,13 @@ try {
     name: 'read_query',
     arguments: { query: 'SELECT 1', databases: ['nope'] },
   });
-  assert(unknown.isError === true, 'unknown database name fails fast');
+  assert(unknown.result.isError === true, 'unknown database name fails fast');
 
   const writeNoDbs = await client.request('tools/call', {
     name: 'write_query',
     arguments: { query: 'INSERT INTO products (name) VALUES (\'x\')' },
   });
-  assert(writeNoDbs.isError === true, 'write_query without databases is rejected');
+  assert(writeNoDbs.result.isError === true, 'write_query without databases is rejected');
 
   const listTables = await client.request('tools/call', {
     name: 'list_tables',
@@ -156,7 +156,7 @@ try {
     name: 'read_query',
     arguments: { query: 'SELECT * FROM products' },
   });
-  assert(legacyRes.isError === false, 'legacy sqlite read_query works');
+  assert(legacyRes.result.isError === false, 'legacy sqlite read_query works');
   const legacyText = JSON.parse(legacyRes.result.content[0].text);
   assert(Array.isArray(legacyText), 'legacy response keeps plain-array format');
   await stopServer(legacy.proc);
