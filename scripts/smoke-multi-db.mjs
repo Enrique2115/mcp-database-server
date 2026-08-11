@@ -14,7 +14,7 @@ function assert(cond, label) {
   else { failures++; console.log(`FAIL: ${label}`); }
 }
 
-function makeDb(path, tables) {
+function makeDb(path, tables, indexNames = []) {
   return new Promise((resolve, reject) => {
     const db = new sqlite3.Database(path, (err) => {
       if (err) return reject(err);
@@ -30,8 +30,20 @@ function makeDb(path, tables) {
               db.close(() => reject(e));
               return;
             }
-            if (--pending === 0) db.close(() => resolve());
+            if (--pending === 0) verifyIndexes();
           });
+        }
+        function verifyIndexes() {
+          let remaining = indexNames.length;
+          if (remaining === 0) return db.close(() => resolve());
+          for (const name of indexNames) {
+            db.get("SELECT name FROM sqlite_master WHERE type='index' AND name = ?", [name], (err, row) => {
+              if (failed) return;
+              if (err) return db.close(() => reject(err));
+              assert(!!row, `index fixture ${name} created on ${path}`);
+              if (--remaining === 0) db.close(() => resolve());
+            });
+          }
         }
       });
     });
@@ -119,7 +131,7 @@ try {
   await makeDb(dbA, [
     'CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)',
     'CREATE INDEX idx_products_name ON products (name)',
-  ]);
+  ], ['idx_products_name']);
   await makeDb(dbB, []); // intentionally no products table
   await makeDb(legacyDb, ['CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)']);
 
@@ -182,43 +194,63 @@ try {
     name: 'write_query',
     arguments: { query: "INSERT INTO products (name) VALUES ('smoke')", databases: ['db-a', 'db-b'] },
   });
-  const writeText = JSON.parse(writeBoth.result.content[0].text);
-  assert(writeText.databases['db-a'].success === true, 'write_query succeeds on db-a');
-  assert(writeText.databases['db-b'].success === false, 'write_query fails isolated on db-b (no table)');
+  const writeText = writeBoth.result && writeBoth.result.content && writeBoth.result.content[0]
+    ? JSON.parse(writeBoth.result.content[0].text)
+    : {};
+  assert(writeText.databases && writeText.databases['db-a'] && writeText.databases['db-a'].success === true,
+    'write_query succeeds on db-a');
+  assert(writeText.databases && writeText.databases['db-b'] && writeText.databases['db-b'].success === false,
+    'write_query fails isolated on db-b (no table)');
 
   const idxList = await client.request('tools/call', {
     name: 'list_indexes',
     arguments: { databases: ['db-a', 'db-b'] },
   });
-  const idxListText = JSON.parse(idxList.result.content[0].text);
-  assert(idxListText.databases['db-a'].success === true, 'list_indexes succeeds on db-a');
-  assert(idxListText.databases['db-b'].success === true && idxListText.databases['db-b'].data.length === 0,
+  const idxListText = idxList.result && idxList.result.content && idxList.result.content[0]
+    ? JSON.parse(idxList.result.content[0].text)
+    : {};
+  assert(idxListText.databases && idxListText.databases['db-a'] && idxListText.databases['db-a'].success === true,
+    'list_indexes succeeds on db-a');
+  assert(idxListText.databases && idxListText.databases['db-b'] && idxListText.databases['db-b'].success === true
+    && idxListText.databases['db-b'].data && idxListText.databases['db-b'].data.length === 0,
     'list_indexes returns empty on db-b (no tables)');
 
   const idxTable = await client.request('tools/call', {
     name: 'list_table_indexes',
     arguments: { table_name: 'products', databases: ['db-a', 'db-b'] },
   });
-  const idxTableText = JSON.parse(idxTable.result.content[0].text);
-  assert(idxTableText.databases['db-a'].success === true, 'list_table_indexes succeeds on db-a');
-  assert(idxTableText.databases['db-b'].success === true && idxTableText.databases['db-b'].data.length === 0,
+  const idxTableText = idxTable.result && idxTable.result.content && idxTable.result.content[0]
+    ? JSON.parse(idxTable.result.content[0].text)
+    : {};
+  assert(idxTableText.databases && idxTableText.databases['db-a'] && idxTableText.databases['db-a'].success === true,
+    'list_table_indexes succeeds on db-a');
+  assert(idxTableText.databases && idxTableText.databases['db-b'] && idxTableText.databases['db-b'].success === true
+    && idxTableText.databases['db-b'].data && idxTableText.databases['db-b'].data.length === 0,
     'list_table_indexes returns empty on db-b (products missing)');
 
   const idxDesc = await client.request('tools/call', {
     name: 'describe_index',
     arguments: { index_name: 'idx_products_name', table_name: 'products', databases: ['db-a', 'db-b'] },
   });
-  const idxDescText = JSON.parse(idxDesc.result.content[0].text);
-  assert(idxDescText.databases['db-a'].success === true, 'describe_index succeeds on db-a');
-  assert(idxDescText.databases['db-b'].success === false, 'describe_index isolated failure on db-b');
+  const idxDescText = idxDesc.result && idxDesc.result.content && idxDesc.result.content[0]
+    ? JSON.parse(idxDesc.result.content[0].text)
+    : {};
+  assert(idxDescText.databases && idxDescText.databases['db-a'] && idxDescText.databases['db-a'].success === true,
+    'describe_index succeeds on db-a');
+  assert(idxDescText.databases && idxDescText.databases['db-b'] && idxDescText.databases['db-b'].success === false,
+    'describe_index isolated failure on db-b');
 
   const dropBoth = await client.request('tools/call', {
     name: 'drop_table',
     arguments: { table_name: 'products', confirm: true, databases: ['db-a', 'db-b'] },
   });
-  const dropText = JSON.parse(dropBoth.result.content[0].text);
-  assert(dropText.databases['db-a'].success === true, 'drop_table succeeds on db-a');
-  assert(dropText.databases['db-b'].success === false, 'drop_table isolated failure on db-b');
+  const dropText = dropBoth.result && dropBoth.result.content && dropBoth.result.content[0]
+    ? JSON.parse(dropBoth.result.content[0].text)
+    : {};
+  assert(dropText.databases && dropText.databases['db-a'] && dropText.databases['db-a'].success === true,
+    'drop_table succeeds on db-a');
+  assert(dropText.databases && dropText.databases['db-b'] && dropText.databases['db-b'].success === false,
+    'drop_table isolated failure on db-b');
 
   await stopServer(proc);
 
@@ -246,8 +278,11 @@ try {
     name: 'read_query',
     arguments: { query: 'SELECT 1 AS x', databases: ['eager-a', 'lazy-b'] },
   });
-  const eagerText = JSON.parse(eagerRes.result.content[0].text);
-  assert(eagerText.databases['eager-a'].success === true && eagerText.databases['lazy-b'].success === true,
+  const eagerText = eagerRes.result && eagerRes.result.content && eagerRes.result.content[0]
+    ? JSON.parse(eagerRes.result.content[0].text)
+    : {};
+  assert(eagerText.databases && eagerText.databases['eager-a'] && eagerText.databases['eager-a'].success === true
+    && eagerText.databases['lazy-b'] && eagerText.databases['lazy-b'].success === true,
     'eager + lazy databases both work');
   await stopServer(eager.proc);
 
