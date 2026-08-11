@@ -31,6 +31,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             query: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
           },
           required: ["query"],
         },
@@ -42,6 +47,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             query: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Required list of database names to run the write statement against (multi-database mode).",
+            },
           },
           required: ["query"],
         },
@@ -53,6 +63,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             query: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Required list of database names to run the statement against (multi-database mode).",
+            },
           },
           required: ["query"],
         },
@@ -65,6 +80,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             query: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Required list of database names to run the statement against (multi-database mode).",
+            },
           },
           required: ["query"],
         },
@@ -78,6 +98,11 @@ export function handleListTools() {
           properties: {
             table_name: { type: "string" },
             confirm: { type: "boolean" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Required list of database names to run the statement against (multi-database mode).",
+            },
           },
           required: ["table_name", "confirm"],
         },
@@ -90,6 +115,11 @@ export function handleListTools() {
           properties: {
             query: { type: "string" },
             format: { type: "string", enum: ["csv", "json"] },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
           },
           required: ["query", "format"],
         },
@@ -99,7 +129,13 @@ export function handleListTools() {
         description: "Get a list of all tables in the database",
         inputSchema: {
           type: "object",
-          properties: {},
+          properties: {
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
+          },
         },
       },
       {
@@ -109,6 +145,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             table_name: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
           },
           required: ["table_name"],
         },
@@ -137,7 +178,13 @@ export function handleListTools() {
         description: "List all indexes in the database",
         inputSchema: {
           type: "object",
-          properties: {},
+          properties: {
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
+          },
         },
       },
       {
@@ -147,6 +194,11 @@ export function handleListTools() {
           type: "object",
           properties: {
             table_name: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
           },
           required: ["table_name"],
         },
@@ -159,6 +211,11 @@ export function handleListTools() {
           properties: {
             index_name: { type: "string" },
             table_name: { type: "string" },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Database names to run the statement against (multi-database mode). When omitted, uses the default database.",
+            },
           },
           required: ["index_name"],
         },
@@ -174,6 +231,11 @@ export function handleListTools() {
               type: "object",
               description: "Key-value pairs of parameters to pass to the procedure",
               additionalProperties: true,
+            },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Required list of database names to run the statement against (multi-database mode).",
             },
           },
           required: ["procedure_name"],
@@ -193,28 +255,28 @@ export async function handleToolCall(name: string, args: any) {
   try {
     switch (name) {
       case "read_query":
-        return await readQuery(args.query);
+        return await readQuery(args.query, args.databases);
 
       case "write_query":
-        return await writeQuery(args.query);
+        return await writeQuery(args.query, args.databases);
 
       case "create_table":
-        return await createTable(args.query);
+        return await createTable(args.query, args.databases);
 
       case "alter_table":
-        return await alterTable(args.query);
+        return await alterTable(args.query, args.databases);
 
       case "drop_table":
-        return await dropTable(args.table_name, args.confirm);
+        return await dropTable(args.table_name, args.confirm, args.databases);
 
       case "export_query":
-        return await exportQuery(args.query, args.format);
+        return await exportQuery(args.query, args.format, args.databases);
 
       case "list_tables":
-        return await listTables();
+        return await listTables(args.databases);
 
       case "describe_table":
-        return await describeTable(args.table_name);
+        return await describeTable(args.table_name, args.databases);
 
       case "append_insight":
         return await appendInsight(args.insight);
@@ -223,16 +285,16 @@ export async function handleToolCall(name: string, args: any) {
         return await listInsights();
 
       case "list_indexes":
-        return await listIndexes();
+        return await listIndexes(undefined, args.databases);
 
       case "list_table_indexes":
-        return await listTableIndexes(args.table_name);
+        return await listTableIndexes(args.table_name, args.databases);
 
       case "describe_index":
-        return await describeIndex(args.index_name, args.table_name);
+        return await describeIndex(args.index_name, args.table_name, args.databases);
 
       case "execute_stored_procedure":
-        return await executeStoredProcedure(args.procedure_name, args.params);
+        return await executeStoredProcedure(args.procedure_name, args.params, args.databases);
 
       default:
         throw new Error(`Unknown tool: ${name}`);

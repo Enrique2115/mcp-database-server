@@ -1,24 +1,22 @@
 import { DbAdapter, createDbAdapter } from './adapter.js';
+import { DbRegistry, loadConfig, validateConfig } from './registry.js';
 
-// Store the active database adapter
+// Store the active database adapter (legacy single-database mode)
 let dbAdapter: DbAdapter | null = null;
+// Multi-database registry (--config mode)
+let registry: DbRegistry | null = null;
 
 /**
- * Initialize the database connection
+ * Initialize the database connection (legacy single-database mode)
  * @param connectionInfo Connection information object or SQLite path string
- * @param dbType Database type ('sqlite' or 'sqlserver')
+ * @param dbType Database type ('sqlite', 'sqlserver', 'postgresql', 'mysql')
  */
 export async function initDatabase(connectionInfo: any, dbType: string = 'sqlite'): Promise<void> {
   try {
-    // If connectionInfo is a string, assume it's a SQLite path
     if (typeof connectionInfo === 'string') {
       connectionInfo = { path: connectionInfo };
     }
-
-    // Create appropriate adapter based on database type
     dbAdapter = createDbAdapter(dbType, connectionInfo);
-    
-    // Initialize the connection
     await dbAdapter.init();
   } catch (error) {
     throw new Error(`Failed to initialize database: ${(error as Error).message}`);
@@ -26,115 +24,138 @@ export async function initDatabase(connectionInfo: any, dbType: string = 'sqlite
 }
 
 /**
- * Execute a SQL query and get all results
- * @param query SQL query to execute
- * @param params Query parameters
- * @returns Promise with query results
+ * Initialize the multi-database registry from a JSON config file
+ * @param configPath Path to the databases config JSON file
  */
-export function dbAll(query: string, params: any[] = []): Promise<any[]> {
+export async function initRegistryFromConfig(configPath: string): Promise<void> {
+  const config = loadConfig(configPath);
+  validateConfig(config);
+  registry = new DbRegistry();
+  for (const entry of config.databases) {
+    registry.register(entry);
+  }
+}
+
+/**
+ * Whether the server is running in multi-database (--config) mode
+ */
+export function isMultiDbMode(): boolean {
+  return registry !== null;
+}
+
+/**
+ * Get the active DbRegistry (multi-database mode)
+ */
+export function getRegistry(): DbRegistry {
+  if (!registry) {
+    throw new Error("Multi-database mode not initialized (use --config)");
+  }
+  return registry;
+}
+
+/**
+ * Resolve the adapter to use for facade-level operations:
+ * - multi mode: the default database, or the first registered one
+ * - legacy mode: the single initialized adapter
+ */
+async function getActiveAdapter(): Promise<DbAdapter> {
+  if (registry) {
+    const name = registry.getDefaultName() ?? registry.firstName();
+    if (!name) {
+      throw new Error("Database not initialized");
+    }
+    await registry.ensureInit(name);
+    return registry.getAdapter(name);
+  }
   if (!dbAdapter) {
     throw new Error("Database not initialized");
   }
-  return dbAdapter.all(query, params);
+  return dbAdapter;
+}
+
+/**
+ * Execute a SQL query and get all results
+ */
+export async function dbAll(query: string, params: any[] = []): Promise<any[]> {
+  const adapter = await getActiveAdapter();
+  return adapter.all(query, params);
 }
 
 /**
  * Execute a SQL query that modifies data
- * @param query SQL query to execute
- * @param params Query parameters
- * @returns Promise with result info
  */
-export function dbRun(query: string, params: any[] = []): Promise<{ changes: number, lastID: number }> {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.run(query, params);
+export async function dbRun(query: string, params: any[] = []): Promise<{ changes: number, lastID: number }> {
+  const adapter = await getActiveAdapter();
+  return adapter.run(query, params);
 }
 
 /**
  * Execute multiple SQL statements
- * @param query SQL statements to execute
- * @returns Promise that resolves when execution completes
  */
-export function dbExec(query: string): Promise<void> {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.exec(query);
+export async function dbExec(query: string): Promise<void> {
+  const adapter = await getActiveAdapter();
+  return adapter.exec(query);
 }
 
 /**
- * Close the database connection
+ * Close the database connection(s)
  */
-export function closeDatabase(): Promise<void> {
-  if (!dbAdapter) {
-    return Promise.resolve();
+export async function closeDatabase(): Promise<void> {
+  if (registry) {
+    await registry.closeAll();
+    registry = null;
+    return;
   }
-  return dbAdapter.close();
+  if (!dbAdapter) {
+    return;
+  }
+  await dbAdapter.close();
 }
 
 /**
  * Execute a stored procedure
- * @param name Procedure name
- * @param params Key-value pairs of parameters
  */
-export function dbExecuteProcedure(name: string, params: Record<string, any>): Promise<any[]> {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.executeProcedure(name, params);
+export async function dbExecuteProcedure(name: string, params: Record<string, any>): Promise<any[]> {
+  const adapter = await getActiveAdapter();
+  return adapter.executeProcedure(name, params);
 }
 
 /**
  * Get database metadata
  */
-export function getDatabaseMetadata(): { name: string, type: string, path?: string, server?: string, database?: string } {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.getMetadata();
+export async function getDatabaseMetadata(): Promise<{ name: string, type: string, path?: string, server?: string, database?: string }> {
+  const adapter = await getActiveAdapter();
+  return adapter.getMetadata();
 }
 
 /**
  * Get database-specific query for listing tables
  */
-export function getListTablesQuery(): string {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.getListTablesQuery();
+export async function getListTablesQuery(): Promise<string> {
+  const adapter = await getActiveAdapter();
+  return adapter.getListTablesQuery();
 }
 
 /**
  * Get database-specific query for describing a table
- * @param tableName Table name
  */
-export function getDescribeTableQuery(tableName: string): string {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.getDescribeTableQuery(tableName);
+export async function getDescribeTableQuery(tableName: string): Promise<string> {
+  const adapter = await getActiveAdapter();
+  return adapter.getDescribeTableQuery(tableName);
 }
 
 /**
  * Get database-specific query for listing indexes
- * @param tableName Optional table name to filter indexes
  */
-export function getListIndexesQuery(tableName?: string): string {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.getListIndexesQuery(tableName);
+export async function getListIndexesQuery(tableName?: string): Promise<string> {
+  const adapter = await getActiveAdapter();
+  return adapter.getListIndexesQuery(tableName);
 }
 
 /**
  * Get database-specific query for describing an index
- * @param indexName Index name
- * @param tableName Optional table name for disambiguation
  */
-export function getDescribeIndexQuery(indexName: string, tableName?: string): string {
-  if (!dbAdapter) {
-    throw new Error("Database not initialized");
-  }
-  return dbAdapter.getDescribeIndexQuery(indexName, tableName);
+export async function getDescribeIndexQuery(indexName: string, tableName?: string): Promise<string> {
+  const adapter = await getActiveAdapter();
+  return adapter.getDescribeIndexQuery(indexName, tableName);
 }

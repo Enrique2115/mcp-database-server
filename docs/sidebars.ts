@@ -29,6 +29,7 @@ const sidebars: SidebarsConfig = {
         'sql-server-setup',
         'postgresql-setup',
         'connection-reference',
+        'multi-database-setup',
       ],
     },
     {

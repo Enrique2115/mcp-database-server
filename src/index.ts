@@ -10,7 +10,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 // Import database utils
-import { initDatabase, closeDatabase, getDatabaseMetadata } from './db/index.js';
+import { initDatabase, closeDatabase, getDatabaseMetadata, initRegistryFromConfig, getRegistry } from './db/index.js';
 
 // Import handlers
 import { handleListResources, handleReadResource } from './handlers/resourceHandlers.js';
@@ -47,10 +47,29 @@ if (args.length === 0) {
   logger.error("Usage for PostgreSQL: node index.js --postgresql --host <host> --database <database> [--user <user> --password <password> --port <port>]");
   logger.error("Usage for MySQL: node index.js --mysql --host <host> --database <database> [--user <user> --password <password> --port <port>]");
   logger.error("Usage for MySQL with AWS IAM: node index.js --mysql --aws-iam-auth --host <rds-endpoint> --database <database> --user <aws-username> --aws-region <region>");
+  logger.error("Usage for multiple databases: node index.js --config databases.json");
   process.exit(1);
 }
 
-// Parse arguments to determine database type and connection info
+// Parse --config flag (multi-database mode)
+const configArgIndex = args.indexOf('--config');
+let configPath: string | undefined;
+if (configArgIndex !== -1) {
+  configPath = args[configArgIndex + 1];
+  if (!configPath) {
+    logger.error("Error: --config requires a file path");
+    process.exit(1);
+  }
+  const engineFlags = ['--sqlserver', '--postgresql', '--postgres', '--mysql'];
+  const hasEngineFlag = args.some((a) => engineFlags.includes(a));
+  const positional = args.filter((a) => !a.startsWith('-') && a !== configPath);
+  if (hasEngineFlag || positional.length > 0) {
+    logger.error("Error: --config cannot be combined with database flags or a SQLite path");
+    process.exit(1);
+  }
+}
+
+// Parse arguments to determine database type and connection info (legacy mode)
 let dbType = 'sqlite';
 let connectionInfo: any = null;
 
@@ -190,8 +209,8 @@ else if (args.includes('--mysql')) {
     connectionInfo.ssl = true;
     logger.info("AWS IAM authentication enabled - SSL automatically configured");
   }
-} else {
-  // SQLite mode (default)
+} else if (configPath === undefined) {
+  // SQLite mode (default, legacy)
   dbType = 'sqlite';
   connectionInfo = args[0]; // First argument is the SQLite file path
   logger.info(`Using SQLite database at path: ${connectionInfo}`);
@@ -241,27 +260,33 @@ process.on('unhandledRejection', (reason, promise) => {
  */
 async function runServer() {
   try {
-    logger.info(`Initializing ${dbType} database...`);
-    if (dbType === 'sqlite') {
-      logger.info(`Database path: ${connectionInfo}`);
-    } else if (dbType === 'sqlserver') {
-      logger.info(`Server: ${connectionInfo.server}, Database: ${connectionInfo.database}, Encrypt: ${connectionInfo.encrypt ?? false}`);
-    } else if (dbType === 'postgresql') {
-      logger.info(`Host: ${connectionInfo.host}, Database: ${connectionInfo.database}`);
-    } else if (dbType === 'mysql') {
-      logger.info(`Host: ${connectionInfo.host}, Database: ${connectionInfo.database}`);
+    if (configPath !== undefined) {
+      await initRegistryFromConfig(configPath);
+      const registry = getRegistry();
+      logger.info(`Initializing ${registry.listNames().length} database(s) from config...`);
+      await registry.initEagerConnections();
+      logger.info(`Configured databases: ${registry.listNames().join(', ')}`);
+    } else {
+      logger.info(`Initializing ${dbType} database...`);
+      if (dbType === 'sqlite') {
+        logger.info(`Database path: ${connectionInfo}`);
+      } else if (dbType === 'sqlserver') {
+        logger.info(`Server: ${connectionInfo.server}, Database: ${connectionInfo.database}, Encrypt: ${connectionInfo.encrypt ?? false}`);
+      } else if (dbType === 'postgresql') {
+        logger.info(`Host: ${connectionInfo.host}, Database: ${connectionInfo.database}`);
+      } else if (dbType === 'mysql') {
+        logger.info(`Host: ${connectionInfo.host}, Database: ${connectionInfo.database}`);
+      }
+      await initDatabase(connectionInfo, dbType);
     }
-    
-    // Initialize the database
-    await initDatabase(connectionInfo, dbType);
-    
-    const dbInfo = getDatabaseMetadata();
+
+    const dbInfo = configPath !== undefined ? { name: 'multi' } : await getDatabaseMetadata();
     logger.info(`Connected to ${dbInfo.name} database`);
-    
+
     logger.info('Starting MCP server...');
     const transport = new StdioServerTransport();
     await server.connect(transport);
-    
+
     logger.info('Server running. Press Ctrl+C to exit.');
   } catch (error) {
     logger.error("Failed to initialize:", error);

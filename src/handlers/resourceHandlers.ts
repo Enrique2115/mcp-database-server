@@ -6,7 +6,7 @@ import { dbAll, getListTablesQuery, getDescribeTableQuery, getDatabaseMetadata }
  */
 export async function handleListResources() {
   try {
-    const dbInfo = getDatabaseMetadata();
+    const dbInfo = await getDatabaseMetadata();
     const dbType = dbInfo.type;
     let resourceBaseUrl: URL;
     
@@ -22,7 +22,7 @@ export async function handleListResources() {
     const SCHEMA_PATH = "schema";
 
     // Use adapter-specific query to list tables
-    const query = getListTablesQuery();
+    const query = await getListTablesQuery();
     const result = await dbAll(query);
     
     return {
@@ -56,7 +56,7 @@ export async function handleReadResource(uri: string) {
     }
 
     // Use adapter-specific query to describe the table
-    const query = getDescribeTableQuery(tableName!);
+    const query = await getDescribeTableQuery(tableName!);
     const result = await dbAll(query);
 
     return {
