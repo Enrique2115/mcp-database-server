@@ -144,7 +144,8 @@ try {
     arguments: { databases: ['db-a', 'db-b'] },
   });
   const listText = JSON.parse(listTables.result.content[0].text);
-  assert(listText.databases['db-a'].success === true && listText.databases['db-b'].success === true,
+  assert(listText.databases && listText.databases['db-a'] && listText.databases['db-a'].success === true
+    && listText.databases['db-b'] && listText.databases['db-b'].success === true,
     'list_tables fans out across both databases');
 
   await stopServer(proc);
