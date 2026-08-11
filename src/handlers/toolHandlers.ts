@@ -232,6 +232,11 @@ export function handleListTools() {
               description: "Key-value pairs of parameters to pass to the procedure",
               additionalProperties: true,
             },
+            databases: {
+              type: "array",
+              items: { type: "string" },
+              description: "Required list of database names to run the statement against (multi-database mode).",
+            },
           },
           required: ["procedure_name"],
         },
@@ -289,7 +294,7 @@ export async function handleToolCall(name: string, args: any) {
         return await describeIndex(args.index_name, args.table_name, args.databases);
 
       case "execute_stored_procedure":
-        return await executeStoredProcedure(args.procedure_name, args.params);
+        return await executeStoredProcedure(args.procedure_name, args.params, args.databases);
 
       default:
         throw new Error(`Unknown tool: ${name}`);
