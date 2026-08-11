@@ -39,7 +39,10 @@ function makeDb(path, tables, indexNames = []) {
           for (const name of indexNames) {
             db.get("SELECT name FROM sqlite_master WHERE type='index' AND name = ?", [name], (err, row) => {
               if (failed) return;
-              if (err) return db.close(() => reject(err));
+              if (err) {
+                failed = true;
+                return db.close(() => reject(err));
+              }
               assert(!!row, `index fixture ${name} created on ${path}`);
               if (--remaining === 0) db.close(() => resolve());
             });
@@ -155,7 +158,9 @@ try {
     name: 'read_query',
     arguments: { query: 'SELECT * FROM products', databases: ['db-a', 'db-b'] },
   });
-  const multiText = JSON.parse(multi.result.content[0].text);
+  const multiText = multi.result && multi.result.content && multi.result.content[0]
+    ? JSON.parse(multi.result.content[0].text)
+    : {};
   assert(multiText.databases && multiText.databases['db-a'] && multiText.databases['db-a'].success === true,
     'read_query succeeds on db-a');
   assert(multiText.databases && multiText.databases['db-b'] && multiText.databases['db-b'].success === false,
@@ -165,7 +170,9 @@ try {
     name: 'read_query',
     arguments: { query: 'SELECT * FROM products' },
   });
-  const defaultText = JSON.parse(defaultRes.result.content[0].text);
+  const defaultText = defaultRes.result && defaultRes.result.content && defaultRes.result.content[0]
+    ? JSON.parse(defaultRes.result.content[0].text)
+    : {};
   assert(defaultText.databases && defaultText.databases['db-a'] && defaultText.databases['db-a'].success === true,
     'read_query without databases uses default db-a');
 
@@ -185,7 +192,9 @@ try {
     name: 'list_tables',
     arguments: { databases: ['db-a', 'db-b'] },
   });
-  const listText = JSON.parse(listTables.result.content[0].text);
+  const listText = listTables.result && listTables.result.content && listTables.result.content[0]
+    ? JSON.parse(listTables.result.content[0].text)
+    : {};
   assert(listText.databases && listText.databases['db-a'] && listText.databases['db-a'].success === true
     && listText.databases['db-b'] && listText.databases['db-b'].success === true,
     'list_tables fans out across both databases');
@@ -261,7 +270,9 @@ try {
     arguments: { query: 'SELECT * FROM products' },
   });
   assert(legacyRes.result.isError === false, 'legacy sqlite read_query works');
-  const legacyText = JSON.parse(legacyRes.result.content[0].text);
+  const legacyText = legacyRes.result && legacyRes.result.content && legacyRes.result.content[0]
+    ? JSON.parse(legacyRes.result.content[0].text)
+    : {};
   assert(Array.isArray(legacyText), 'legacy response keeps plain-array format');
   await stopServer(legacy.proc);
 
