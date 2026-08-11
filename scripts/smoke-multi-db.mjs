@@ -19,10 +19,21 @@ function makeDb(path, tables) {
     const db = new sqlite3.Database(path, (err) => {
       if (err) return reject(err);
       let pending = tables.length;
-      if (pending === 0) return resolve();
-      for (const sql of tables) {
-        db.run(sql, (e) => { if (e) return reject(e); if (--pending === 0) resolve(); });
-      }
+      let failed = false;
+      if (pending === 0) return db.close(() => resolve());
+      db.serialize(() => {
+        for (const sql of tables) {
+          db.run(sql, (e) => {
+            if (failed) return;
+            if (e) {
+              failed = true;
+              db.close(() => reject(e));
+              return;
+            }
+            if (--pending === 0) db.close(() => resolve());
+          });
+        }
+      });
     });
   });
 }
@@ -55,9 +66,10 @@ class McpClient {
     return new Promise((resolve, reject) => {
       this.waiters.set(id, resolve);
       this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (this.waiters.has(id)) { this.waiters.delete(id); reject(new Error(`timeout waiting for ${method}`)); }
       }, 15000);
+      timer.unref();
     });
   }
   notify(method, params) {
@@ -79,9 +91,24 @@ async function startServer(args) {
 
 function stopServer(proc) {
   return new Promise((resolve) => {
+    if (proc.exitCode !== null || proc.signalCode !== null) return resolve();
     proc.on('exit', resolve);
     proc.kill();
   });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function rmTree(dir) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      await sleep(250);
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'mcp-smoke-'));
@@ -89,7 +116,10 @@ try {
   const dbA = join(dir, 'a.db');
   const dbB = join(dir, 'b.db');
   const legacyDb = join(dir, 'legacy.db');
-  await makeDb(dbA, ['CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)']);
+  await makeDb(dbA, [
+    'CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)',
+    'CREATE INDEX idx_products_name ON products (name)',
+  ]);
   await makeDb(dbB, []); // intentionally no products table
   await makeDb(legacyDb, ['CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)']);
 
@@ -148,6 +178,48 @@ try {
     && listText.databases['db-b'] && listText.databases['db-b'].success === true,
     'list_tables fans out across both databases');
 
+  const writeBoth = await client.request('tools/call', {
+    name: 'write_query',
+    arguments: { query: "INSERT INTO products (name) VALUES ('smoke')", databases: ['db-a', 'db-b'] },
+  });
+  const writeText = JSON.parse(writeBoth.result.content[0].text);
+  assert(writeText.databases['db-a'].success === true, 'write_query succeeds on db-a');
+  assert(writeText.databases['db-b'].success === false, 'write_query fails isolated on db-b (no table)');
+
+  const idxList = await client.request('tools/call', {
+    name: 'list_indexes',
+    arguments: { databases: ['db-a', 'db-b'] },
+  });
+  const idxListText = JSON.parse(idxList.result.content[0].text);
+  assert(idxListText.databases['db-a'].success === true, 'list_indexes succeeds on db-a');
+  assert(idxListText.databases['db-b'].success === true && idxListText.databases['db-b'].data.length === 0,
+    'list_indexes returns empty on db-b (no tables)');
+
+  const idxTable = await client.request('tools/call', {
+    name: 'list_table_indexes',
+    arguments: { table_name: 'products', databases: ['db-a', 'db-b'] },
+  });
+  const idxTableText = JSON.parse(idxTable.result.content[0].text);
+  assert(idxTableText.databases['db-a'].success === true, 'list_table_indexes succeeds on db-a');
+  assert(idxTableText.databases['db-b'].success === true && idxTableText.databases['db-b'].data.length === 0,
+    'list_table_indexes returns empty on db-b (products missing)');
+
+  const idxDesc = await client.request('tools/call', {
+    name: 'describe_index',
+    arguments: { index_name: 'idx_products_name', table_name: 'products', databases: ['db-a', 'db-b'] },
+  });
+  const idxDescText = JSON.parse(idxDesc.result.content[0].text);
+  assert(idxDescText.databases['db-a'].success === true, 'describe_index succeeds on db-a');
+  assert(idxDescText.databases['db-b'].success === false, 'describe_index isolated failure on db-b');
+
+  const dropBoth = await client.request('tools/call', {
+    name: 'drop_table',
+    arguments: { table_name: 'products', confirm: true, databases: ['db-a', 'db-b'] },
+  });
+  const dropText = JSON.parse(dropBoth.result.content[0].text);
+  assert(dropText.databases['db-a'].success === true, 'drop_table succeeds on db-a');
+  assert(dropText.databases['db-b'].success === false, 'drop_table isolated failure on db-b');
+
   await stopServer(proc);
 
   // ---- Phase 2: legacy single-database regression ----
@@ -161,13 +233,31 @@ try {
   assert(Array.isArray(legacyText), 'legacy response keeps plain-array format');
   await stopServer(legacy.proc);
 
+  // ---- Phase 3: eager mode ----
+  const eagerConfig = join(dir, 'eager.json');
+  writeFileSync(eagerConfig, JSON.stringify({
+    databases: [
+      { name: 'eager-a', type: 'sqlite', path: dbA, eager: true },
+      { name: 'lazy-b', type: 'sqlite', path: join(dir, 'lazy-b.db') },
+    ],
+  }));
+  const eager = await startServer([`--config`, eagerConfig]);
+  const eagerRes = await eager.client.request('tools/call', {
+    name: 'read_query',
+    arguments: { query: 'SELECT 1 AS x', databases: ['eager-a', 'lazy-b'] },
+  });
+  const eagerText = JSON.parse(eagerRes.result.content[0].text);
+  assert(eagerText.databases['eager-a'].success === true && eagerText.databases['lazy-b'].success === true,
+    'eager + lazy databases both work');
+  await stopServer(eager.proc);
+
   if (failures === 0) {
     console.log('ALL PASS');
-    process.exit(0);
+    process.exitCode = 0;
   } else {
     console.log(`${failures} FAILURES`);
-    process.exit(1);
+    process.exitCode = 1;
   }
 } finally {
-  rmSync(dir, { recursive: true, force: true });
+  await rmTree(dir);
 }
