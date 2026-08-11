@@ -26,10 +26,10 @@ interface IndexInfo {
  */
 export async function listIndexes(tableName?: string) {
   try {
-    const dbInfo = getDatabaseMetadata();
+    const dbInfo = await getDatabaseMetadata();
     const dbType = dbInfo.type;
 
-    const query = getListIndexesQuery(tableName);
+    const query = await getListIndexesQuery(tableName);
 
     const params: any[] = [];
     if (tableName) {
@@ -74,10 +74,10 @@ export async function describeIndex(indexName: string, tableName?: string) {
       throw new Error("Index name is required");
     }
 
-    const dbInfo = getDatabaseMetadata();
+    const dbInfo = await getDatabaseMetadata();
     const dbType = dbInfo.type;
 
-    const query = getDescribeIndexQuery(indexName, tableName);
+    const query = await getDescribeIndexQuery(indexName, tableName);
 
     const params: any[] = [indexName];
     if (tableName) {

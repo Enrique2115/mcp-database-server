@@ -255,7 +255,7 @@ async function runServer() {
     // Initialize the database
     await initDatabase(connectionInfo, dbType);
     
-    const dbInfo = getDatabaseMetadata();
+    const dbInfo = await getDatabaseMetadata();
     logger.info(`Connected to ${dbInfo.name} database`);
     
     logger.info('Starting MCP server...');
